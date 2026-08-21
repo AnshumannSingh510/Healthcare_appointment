@@ -1,0 +1,198 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id                  String           @id @default(uuid())
+  email               String           @unique
+  passwordHash        String
+  role                String           @default("PATIENT") // PATIENT | DOCTOR | ADMIN
+  name                String
+  phone               String?
+  avatarUrl           String?
+  googleRefreshToken  String?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  doctorProfile       DoctorProfile?
+  patientAppointments Appointment[]    @relation("PatientAppointments")
+  doctorAppointments  Appointment[]    @relation("DoctorAppointments")
+  doctorLeaves        DoctorLeave[]
+  slotHolds           SlotHold[]
+  prescriptions       Prescription[]   @relation("PatientPrescriptions")
+  writtenPrescriptions Prescription[]  @relation("DoctorPrescriptions")
+  medicationLogs      MedicationLog[]
+  auditLogs           AuditLog[]
+}
+
+model DoctorProfile {
+  id                     String    @id @default(uuid())
+  userId                 String    @unique
+  user                   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  specialization         String
+  experienceYears        Int       @default(5)
+  consultationFee        Float     @default(50.0)
+  bio                    String?
+  slotDurationMinutes    Int       @default(30)
+  workingDays            String    @default("Monday,Tuesday,Wednesday,Thursday,Friday")
+  startHour              String    @default("09:00")
+  endHour                String    @default("17:00")
+  isAcceptingNewPatients Boolean   @default(true)
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+}
+
+model DoctorLeave {
+  id               String       @id @default(uuid())
+  doctorId         String
+  doctor           User         @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  startDate        String       // YYYY-MM-DD
+  endDate          String       // YYYY-MM-DD
+  reason           String?
+  status           String       @default("APPROVED") // PENDING | APPROVED | REJECTED
+  conflictResolved Boolean      @default(false)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+}
+
+model SlotHold {
+  id              String         @id @default(uuid())
+  doctorId        String
+  appointmentDate String         // YYYY-MM-DD
+  startTime       String         // HH:mm
+  endTime         String         // HH:mm
+  patientId       String
+  patient         User           @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  holdToken       String         @unique
+  expiresAt       DateTime
+  status          String         @default("ACTIVE") // ACTIVE | CONVERTED | EXPIRED | RELEASED
+  createdAt       DateTime       @default(now())
+
+  @@index([doctorId, appointmentDate, startTime])
+  @@index([expiresAt])
+}
+
+model Appointment {
+  id                     String            @id @default(uuid())
+  patientId              String
+  patient                User              @relation("PatientAppointments", fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId               String
+  doctor                 User              @relation("DoctorAppointments", fields: [doctorId], references: [id], onDelete: Cascade)
+  appointmentDate        String            // YYYY-MM-DD
+  startTime              String            // HH:mm
+  endTime                String            // HH:mm
+  status                 String            @default("CONFIRMED") // PENDING | CONFIRMED | IN_PROGRESS | COMPLETED | CANCELLED | CANCELLED_DOCTOR_LEAVE | RESCHEDULE_REQUESTED
+  
+  // Patient Pre-visit Inputs
+  symptoms               String
+  symptomsMetadata       String?           // JSON: { duration, severity, allergies, priorTreatments }
+  
+  // LLM Pre-visit Triage Outputs
+  preVisitSummary        String?           // Formatted summary text
+  urgencyLevel           String            @default("LOW") // LOW | MEDIUM | HIGH
+  suggestedQuestions     String?           // JSON: array of string questions
+  llmPreVisitGeneratedAt DateTime?
+  
+  // Doctor Consultation & Post-visit
+  clinicalNotes          String?           // Doctor's SOAP / clinical notes
+  diagnosis              String?
+  prescriptionNotes      String?
+  postVisitSummary       String?           // LLM generated patient-friendly summary
+  llmPostVisitGeneratedAt DateTime?
+  followUpDate           String?           // YYYY-MM-DD
+  
+  // External Integration details
+  googleCalendarEventId  String?
+  googleCalendarHtmlLink String?
+  cancellationReason     String?
+  
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+
+  prescriptions          Prescription[]
+
+  // Concurrency Guard: DB Unique composite constraint to prevent double bookings
+  @@unique([doctorId, appointmentDate, startTime], name: "unique_doctor_slot")
+  @@index([patientId, appointmentDate])
+  @@index([doctorId, appointmentDate])
+}
+
+model Prescription {
+  id              String          @id @default(uuid())
+  appointmentId   String
+  appointment     Appointment     @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  patientId       String
+  patient         User            @relation("PatientPrescriptions", fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId        String
+  doctor          User            @relation("DoctorPrescriptions", fields: [doctorId], references: [id], onDelete: Cascade)
+  
+  medicationName  String
+  dosage          String          // e.g. 500mg, 10ml, 1 tablet
+  frequency       String          // e.g. Once daily, Twice daily, Three times daily, Every 8 hours
+  timing          String          // e.g. After meals, Before meals, Bedtime
+  durationDays    Int             @default(7)
+  instructions    String?         // e.g. Take with a full glass of water
+  startDate       String          // YYYY-MM-DD
+  endDate         String          // YYYY-MM-DD
+  isActive        Boolean         @default(true)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  medicationLogs  MedicationLog[]
+}
+
+model MedicationLog {
+  id             String              @id @default(uuid())
+  prescriptionId String
+  prescription   Prescription        @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  patientId      String
+  patient        User                @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  scheduledDate  String              // YYYY-MM-DD
+  scheduledSlot  String              // MORNING, AFTERNOON, EVENING, NIGHT
+  status         String              @default("PENDING") // PENDING | TAKEN | SKIPPED
+  takenAt        DateTime?
+  notes          String?
+  createdAt      DateTime            @default(now())
+
+  @@unique([prescriptionId, scheduledDate, scheduledSlot], name: "unique_prescription_log")
+  @@index([patientId, scheduledDate])
+}
+
+model NotificationQueue {
+  id             String             @id @default(uuid())
+  recipientEmail String
+  recipientName  String
+  recipientRole  String             @default("PATIENT")
+  type           String             // BOOKING_CONFIRMATION | APPOINTMENT_REMINDER | APPOINTMENT_CANCELLED | DOCTOR_LEAVE_ALERT | MEDICATION_REMINDER | POST_VISIT_SUMMARY
+  subject        String
+  bodyHtml       String
+  status         String             @default("PENDING") // PENDING | SENT | FAILED
+  retryCount     Int                @default(0)
+  maxRetries     Int                @default(5)
+  lastError      String?
+  nextRetryAt    DateTime?
+  sentAt         DateTime?
+  metadataJson   String?            // JSON: context metadata
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@index([status, nextRetryAt])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actorRole  String?
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action     String
+  entityType String
+  entityId   String?
+  details    String?  // JSON details
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+}

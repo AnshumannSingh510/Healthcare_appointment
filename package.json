@@ -1,0 +1,32 @@
+{
+  "name": "healthcare-appointment-platform",
+  "version": "1.0.0",
+  "description": "Healthcare Appointment & Follow-up Manager with AI Summaries, Role Portals, Concurrency-Safe Booking & Calendar Sync",
+  "scripts": {
+    "dev": "concurrently -n \"backend,frontend\" -c \"blue,green\" \"npm run dev --prefix backend\" \"npm run dev --prefix frontend\"",
+    "dev:backend": "npm run dev --prefix backend",
+    "dev:frontend": "npm run dev --prefix frontend",
+    "build": "npm run build --prefix backend && npm run build --prefix frontend",
+    "install:all": "npm install && npm install --prefix backend && npm install --prefix frontend",
+    "db:setup": "npm run db:setup --prefix backend",
+    "db:seed": "npm run db:seed --prefix backend",
+    "start": "npm run start --prefix backend"
+  },
+  "keywords": [
+    "healthcare",
+    "appointment",
+    "ai-summary",
+    "doctor-portal",
+    "patient-portal",
+    "google-calendar",
+    "prisma",
+    "express",
+    "react",
+    "tailwind"
+  ],
+  "author": "Antigravity Agent",
+  "license": "MIT",
+  "devDependencies": {
+    "concurrently": "^9.2.4"
+  }
+}
